@@ -11,10 +11,12 @@ import { buildOutside } from './outside.js';
 import { buildFurniture } from './furniture.js';
 import { buildProps } from './props.js';
 import { buildDetails } from './details.js';
+import { batchStatic } from './batch.js';
 
-export function buildRoom(scene, { demoCanvas, photoUrl }) {
-  const outside = buildOutside(scene);
-  const furniture = buildFurniture(scene);
+// q: quality settings from quality.js
+export function buildRoom(scene, { demoCanvas, photoUrl, q }) {
+  const outside = buildOutside(scene, q);
+  const furniture = buildFurniture(scene, q);
   const room = buildProps(scene, { demoCanvas, photoUrl });
   const details = buildDetails(scene);
   room.LAYOUT = LAYOUT;
@@ -28,5 +30,8 @@ export function buildRoom(scene, { demoCanvas, photoUrl }) {
 
   // Small background animations: curtains, leaves, dust, the clock, the train.
   room.tick = (t, dt) => { outside.tick(t, dt); for (const f of furniture.ticks) f(t, dt); for (const f of details.ticks) f(t, dt); };
+
+  // Glue every piece that never moves into a few big pieces, so it draws much faster (see batch.js).
+  room.batchReport = batchStatic(scene, room);
   return room;
 }

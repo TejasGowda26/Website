@@ -31,13 +31,13 @@ function facadeTextures(seed, tint) {
   return [t1, t2];
 }
 
-export function buildOutside(scene) {
+export function buildOutside(scene, q) {
   const WIN = LAYOUT.WIN;
   const g = new THREE.Group(); scene.add(g);
   const rnd = seededRandom(26);
 
   // ---- sky: a huge picture far behind everything ---------------------------------
-  const skyCanvas = makeCanvas(2048, 1024);
+  const skyCanvas = makeCanvas(q.skySize, q.skySize / 2);
   const skyTex = canvasTexture(skyCanvas);
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(240, 120), new THREE.MeshBasicMaterial({ map: skyTex, fog: false, toneMapped: false }));
   sky.position.set(WIN.x, 24, -75); g.add(sky);
