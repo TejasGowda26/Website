@@ -4,11 +4,8 @@
 // the plants, and small touches like the wall clock and floating dust.
 
 import * as THREE from 'three';
-import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { EVENING } from './sky.js';
 import { ACCENT, FONT, LAYOUT, mat, metal, glow, glass, shadow, box, rbox, cyl, ball, torus, at, rot, tube, rod, leaf, makeCanvas, canvasTexture, seededRandom } from './kit.js';
-
-RectAreaLightUniformsLib.init();       // needed once so soft "area" lights work
 
 const { PX, DESK_Y, DESK_W, WIN, WALL_LEFT, WALL_RIGHT, SHELF_TOP, SHELF_LOW } = LAYOUT;
 
@@ -77,7 +74,8 @@ function deskDisplay() {
 }
 
 // =============================================================================
-export function buildFurniture(scene) {
+// q: the quality settings from quality.js (how many lights and shadows this device gets).
+export function buildFurniture(scene, q) {
   const out = { ticks: [], refreshers: [] };
   const add = (o) => { scene.add(o); return o; };
   const rnd = seededRandom(61);
@@ -153,10 +151,18 @@ export function buildFurniture(scene) {
 
   // ---- light from outside: a soft glow from the whole window, plus a soft beam that
   //      throws the window's shape (and its frame's shadow) across the floor. Colours are set further down. ------
-  const windowGlow = new THREE.RectAreaLight('#ffffff', 4, WIN.w, WIN.h);
-  windowGlow.position.set(WIN.x, WIN.y, 0.08); windowGlow.lookAt(WIN.x, WIN.y, 5); add(windowGlow);
+  //      ("area" lights look best but cost the most; low-power devices get a plain point light instead)
+  let windowGlow;
+  if (q.areaLights !== 'none') {
+    windowGlow = new THREE.RectAreaLight('#ffffff', 4, WIN.w, WIN.h);
+    windowGlow.position.set(WIN.x, WIN.y, 0.08); windowGlow.lookAt(WIN.x, WIN.y, 5);
+  } else {
+    windowGlow = new THREE.PointLight('#ffffff', 4, 7.5, 1.4);
+    windowGlow.position.set(WIN.x + 0.3, WIN.y - 0.15, 0.9);
+  }
+  add(windowGlow);
   const sun = new THREE.SpotLight('#ffffff', 400, 34, 0.3, 0.35, 1.1);
-  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.camera.near = 3; sun.shadow.camera.far = 30;
+  sun.castShadow = q.windowShadow; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.camera.near = 3; sun.shadow.camera.far = 30;
   add(sun); add(sun.target);
   const hemi = new THREE.HemisphereLight('#dfe6ff', '#6b5646', 0.9); add(hemi);
 
@@ -180,7 +186,8 @@ export function buildFurniture(scene) {
     add(at(rbox(shelfW, 0.05, 0.38, shelfMat, 0.008), PX, y, 0.28));
     for (const dx of [-1.3, 0, 1.3]) add(at(box(0.03, 0.03, 0.24, metal('#101116')), PX + dx, y - 0.04, 0.2));       // brackets
     add(at(new THREE.Mesh(new THREE.BoxGeometry(shelfW - 0.1, 0.012, 0.018), ledMat), PX, y - 0.032, 0.13));
-    for (const dx of [-0.95, 0.95]) { const p = new THREE.PointLight('#ffb062', 1.25, 2.6, 1.8); p.position.set(PX + dx, y - 0.16, 0.42); add(p); }
+    if (q.shelfLights >= 4) for (const dx of [-0.95, 0.95]) { const p = new THREE.PointLight('#ffb062', 1.25, 2.6, 1.8); p.position.set(PX + dx, y - 0.16, 0.42); add(p); }
+    else { const p = new THREE.PointLight('#ffb062', 2.2, 3.6, 1.8); p.position.set(PX, y - 0.16, 0.45); add(p); }        // one light per shelf on low-power devices
   }
 
   // ---- standing desk: two telescoping legs, T-shaped feet, a height keypad ---------------------------------
@@ -337,11 +344,14 @@ export function buildFurniture(scene) {
     const tail = new THREE.Vector3(0, -0.04, -0.42).applyMatrix4(head.matrixWorld);
     add(tube([P(tail), [base.x + 0.05, 2.75, base.z + 0.02], [base.x + 0.024, 2.2, base.z + 0.02], [base.x + 0.026, 1.0, base.z + 0.022], [base.x + 0.03, 0.35, base.z + 0.02],
       [base.x + 0.18, 0.012, base.z - 0.05], [socket[0] - 0.1, 0.012, 0.12], [socket[0], socket[1] - 0.06, 0.03]], 0.006, mat('#0c0d10', { roughness: 0.6 }), 60));
-    const soft = new THREE.RectAreaLight('#ffe9d2', 5.5, 0.9, 0.9);
-    soft.position.copy(headPos).add(aim.clone().sub(headPos).normalize().multiplyScalar(0.25)); soft.lookAt(aim); add(soft);
-    const key = new THREE.SpotLight('#ffe6cc', 70, 15, 0.72, 0.85, 1.5);
+    let soft = null;
+    if (q.areaLights !== 'none') {
+      soft = new THREE.RectAreaLight('#ffe9d2', 5.5, 0.9, 0.9);
+      soft.position.copy(headPos).add(aim.clone().sub(headPos).normalize().multiplyScalar(0.25)); soft.lookAt(aim); add(soft);
+    }
+    const key = new THREE.SpotLight('#ffe6cc', soft ? 70 : 80, 15, 0.72, 0.85, 1.5);
     key.position.set(PX + 3.1, 3.3, 3.4); key.target.position.copy(aim);    // further forward than the lamp, for nicer shadows
-    key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0005; key.shadow.radius = 7; key.shadow.camera.near = 0.6; key.shadow.camera.far = 14;
+    key.castShadow = true; key.shadow.mapSize.set(q.shadowSize, q.shadowSize); key.shadow.bias = -0.0005; key.shadow.radius = 7; key.shadow.camera.near = 0.6; key.shadow.camera.far = 14;
     add(key); add(key.target);
     out.key = key; out.soft = soft;
   }
@@ -458,7 +468,7 @@ export function buildFurniture(scene) {
 
   // ---- dust floating in the light from the window ----------------------------------------------------------------------------
   {
-    const N = 150, pos = new Float32Array(N * 3), speed = new Float32Array(N);
+    const N = q.dust, pos = new Float32Array(N * 3), speed = new Float32Array(N);
     for (let i = 0; i < N; i++) { pos[i * 3] = WIN.x - 0.9 + rnd() * 4.2; pos[i * 3 + 1] = 0.2 + rnd() * 3; pos[i * 3 + 2] = 0.3 + rnd() * 4.6; speed[i] = 0.02 + rnd() * 0.04; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const dustMat = new THREE.PointsMaterial({ color: '#ffe6c4', size: 0.022, transparent: true, opacity: 0.5, depthWrite: false, sizeAttenuation: true });
@@ -478,21 +488,26 @@ export function buildFurniture(scene) {
   //      The soft "area" lights below fake that bounce: they glow up from the floor and out from the wood panel.
   {
     // sky light through the window: lavender and soft, with the window frame's shadow faintly on the floor
-    windowGlow.color.set(EVENING.window); windowGlow.intensity = 3.4;
+    windowGlow.color.set(EVENING.window); windowGlow.intensity = windowGlow.isRectAreaLight ? 3.4 : 5.5;
     sun.color.set('#c6a6e6'); sun.intensity = 60; sun.penumbra = 0.85; sun.angle = 0.42;
     const dir = new THREE.Vector3(0.62, -0.62, 1).normalize(), wc = new THREE.Vector3(WIN.x, WIN.y, -0.1);
     sun.position.copy(wc).addScaledVector(dir, -9); sun.target.position.copy(wc).addScaledVector(dir, 5);
     // whole-room fill: violet from above (the sky), warm wood colour from below (the floor)
     hemi.color.set('#9884d4'); hemi.groundColor.set('#7a5034'); hemi.intensity = 0.55;
-    // bounce 1: the purple window light pooling on the floor and lifting the curtains, the plant and the wheel
-    const winBounce = new THREE.RectAreaLight(EVENING.bounce, 1.0, 2.4, 2.0);
-    winBounce.position.set(WIN.x + 0.4, 0.02, 1.3); winBounce.lookAt(WIN.x + 0.4, 3, 1.31); add(winBounce);
-    // bounce 2: the warm lamplight bouncing off the wooden floor onto the desk, chair and the lower walls
-    const floorBounce = new THREE.RectAreaLight('#f0a46e', 1.1, 4.4, 2.6);
-    floorBounce.position.set(PX + 0.8, 0.02, 1.7); floorBounce.lookAt(PX + 0.8, 3, 1.71); add(floorBounce);
-    // bounce 3: the shelf LEDs wash the slatted wood, which glows warm light back into the room
-    const panelBounce = new THREE.RectAreaLight('#ff9d5c', 0.7, 3.6, 2.4);
-    panelBounce.position.set(PX, 1.9, 0.13); panelBounce.lookAt(PX, 1.9, 4); add(panelBounce);
+    if (q.areaLights === 'all') {
+      // bounce 1: the purple window light pooling on the floor and lifting the curtains, the plant and the wheel
+      const winBounce = new THREE.RectAreaLight(EVENING.bounce, 1.0, 2.4, 2.0);
+      winBounce.position.set(WIN.x + 0.4, 0.02, 1.3); winBounce.lookAt(WIN.x + 0.4, 3, 1.31); add(winBounce);
+      // bounce 2: the warm lamplight bouncing off the wooden floor onto the desk, chair and the lower walls
+      const floorBounce = new THREE.RectAreaLight('#f0a46e', 1.1, 4.4, 2.6);
+      floorBounce.position.set(PX + 0.8, 0.02, 1.7); floorBounce.lookAt(PX + 0.8, 3, 1.71); add(floorBounce);
+      // bounce 3: the shelf LEDs wash the slatted wood, which glows warm light back into the room
+      const panelBounce = new THREE.RectAreaLight('#ff9d5c', 0.7, 3.6, 2.4);
+      panelBounce.position.set(PX, 1.9, 0.13); panelBounce.lookAt(PX, 1.9, 4); add(panelBounce);
+    } else {
+      // without the bounce lights, a stronger, warmer whole-room fill stands in for them
+      hemi.groundColor.set('#8a5a3a'); hemi.intensity = 0.78;
+    }
     out.dustMat.color.set('#ecd8ff'); out.dustMat.opacity = 0.38;
   }
 

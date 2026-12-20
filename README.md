@@ -21,6 +21,9 @@ GitHub Pages can serve this folder exactly as it is.
 | `js/main.js` | Camera movement, clicking, the side panel, the list view, reflections and visual effects |
 | `js/demo.js` | The small traffic-jam game on the monitor |
 | `js/sky.js` | The purple evening sky colours (`EVENING`) |
+| `js/details.js` | Small non-clickable touches: fairy lights, candle, rug fringe, pen cup, phone |
+| `js/quality.js` | Decides how much graphics effort each device gets (low / medium / high) |
+| `js/batch.js` | Speeds up drawing by gluing every piece that never moves into a few big pieces |
 | `vendor/` | Three.js, the library that draws 3D in the browser (do not edit) |
 | `resume.pdf` | The file behind every "Download resume" button |
 
@@ -48,7 +51,8 @@ Then open http://localhost:8000 in your browser. Press Ctrl+C to stop it.
 Handy address tricks while testing:
 
 - `?simple` opens the plain list view
-- `?quality=low` or `?quality=high` forces the lighter or fuller graphics
+- `?quality=low`, `?quality=medium` or `?quality=high` forces a graphics level
+  (and switches off the automatic adjustment, which is handy for screenshots)
 - `#tja`, `#mpc`, `#can`, `#patent` and so on jump straight to an object
 
 ## Swapping in Blender models later
@@ -62,8 +66,18 @@ clicking, labels and side panel will keep working.
 ## Good to know
 
 - With no WebGL (very old devices), the site shows the plain list view instead.
-- On slow devices it automatically turns off the glow and ambient-occlusion
-  effects and draws at a lower resolution, to stay smooth.
+- Speed: `js/quality.js` picks a level before the room is built. Phones,
+  tablets and integrated graphics get **low** (no glow or ambient occlusion,
+  no soft area lights, shadows from the main light only); most laptops get
+  **medium**; dedicated graphics cards get **high** (everything on). While the
+  site runs, `keepSmooth` in `js/main.js` watches the frame rate and, if it
+  stays under 40 a second, switches off ambient occlusion, then lowers the
+  resolution, then turns off the glow.
+- Shadows are drawn once and only redrawn while an object is animating
+  (except on high), and the monitor picture is refreshed 30 times a second.
+- If you add a new object that moves or blinks, nothing else is needed:
+  `js/batch.js` runs every animation for a moment before gluing pieces
+  together and leaves anything that moved alone.
 - Lighting: it is always a purple evening outside. The softbox is the main
   light, the window adds soft lavender sky light, the lamps and shelf strips
   add warmth, and three soft "bounce" lights fake light reflecting off the
