@@ -153,9 +153,9 @@ export function buildProps(scene, { demoCanvas, photoUrl }) {
     const MY = DESK_Y + 0.5;                          // height of the middle of the screen
     // soft coloured glow on the wall behind the monitor
     const gc = makeCanvas(256, 128), gx = gc.getContext('2d');
-    const gr = gx.createRadialGradient(128, 64, 4, 128, 64, 128); gr.addColorStop(0, 'rgba(94,224,200,0.9)'); gr.addColorStop(0.5, 'rgba(110,120,255,0.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    gx.fillStyle = gr; gx.fillRect(0, 0, 256, 128);
-    const halo = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 1.5), new THREE.MeshBasicMaterial({ map: canvasTexture(gc), transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    gx.scale(2, 1); const gr = gx.createRadialGradient(64, 64, 4, 64, 64, 63); gr.addColorStop(0, 'rgba(94,224,200,0.9)'); gr.addColorStop(0.55, 'rgba(110,120,255,0.4)'); gr.addColorStop(1, 'rgba(60,60,160,0)');
+    gx.fillStyle = gr; gx.fillRect(0, 0, 128, 128);
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 1.75), new THREE.MeshBasicMaterial({ map: canvasTexture(gc), transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     halo.position.set(PX, MY, 0.098); scene.add(halo);
 
     g.add(at(rbox(1.75, 0.58, 0.035, dark, 0.014), PX, MY, 0.42));

@@ -14,14 +14,16 @@ GitHub Pages can serve this folder exactly as it is.
 | `css/style.css` | Colours, fonts and layout of everything around the room |
 | `js/content.js` | **All the words on the site. Edit this to change text.** |
 | `js/room.js` | Puts the room together from the three files below |
-| `js/furniture.js` | Walls, window, curtains, standing desk, chair, lamps, plants, and all the lighting |
+| `js/furniture.js` | Walls, window, curtains, standing desk, chair, lamps and plants |
 | `js/props.js` | The clickable objects, one block per project or job |
 | `js/outside.js` | The 3D city seen through the window (buildings, metro train, trees, clouds) |
 | `js/kit.js` | Shared helpers, plus `LAYOUT`: the numbers that say where the big pieces sit |
-| `js/main.js` | Camera movement, clicking, the side panel, the list view, reflections and visual effects |
+| `js/main.js` | Camera movement, clicking, the side panel, the list view and visual effects |
 | `js/demo.js` | The small traffic-jam game on the monitor |
 | `js/sky.js` | The purple evening sky colours (`EVENING`) |
 | `js/details.js` | Small non-clickable touches: fairy lights, candle, rug fringe, pen cup, phone |
+| `js/light.js` | Puts the prepared lighting and reflections onto everything |
+| `tools/bake/` | The program that prepares the lighting (only needed if the room changes) |
 | `js/quality.js` | Decides how much graphics effort each device gets (low / medium / high) |
 | `js/batch.js` | Speeds up drawing by gluing every piece that never moves into a few big pieces |
 | `vendor/` | Three.js, the library that draws 3D in the browser (do not edit) |
@@ -66,23 +68,27 @@ clicking, labels and side panel will keep working.
 ## Good to know
 
 - With no WebGL (very old devices), the site shows the plain list view instead.
-- Speed: `js/quality.js` picks a level before the room is built. Phones,
-  tablets and integrated graphics get **low** (no glow or ambient occlusion,
-  no soft area lights, shadows from the main light only); most laptops get
-  **medium**; dedicated graphics cards get **high** (everything on). While the
-  site runs, `keepSmooth` in `js/main.js` watches the frame rate and, if it
-  stays under 40 a second, switches off ambient occlusion, then lowers the
-  resolution, then turns off the glow.
-- Shadows are drawn once and only redrawn while an object is animating
-  (except on high), and the monitor picture is refreshed 30 times a second.
-- If you add a new object that moves or blinks, nothing else is needed:
-  `js/batch.js` runs every animation for a moment before gluing pieces
-  together and leaves anything that moved alone.
-- Lighting: it is always a purple evening outside. The softbox is the main
-  light, the window adds soft lavender sky light, the lamps and shelf strips
-  add warmth, and three soft "bounce" lights fake light reflecting off the
-  floor and the wood panel. Brightness numbers are in `js/furniture.js`
-  (search for `Light(`); the sky colours are `EVENING` in `js/sky.js`.
+- Lighting: the light in the room was worked out in advance with ray tracing
+  and saved as three small pictures (`assets/light-*.webp`, about 100 KB).
+  `js/light.js` puts it onto everything. That is why it looks good and still
+  runs fast on phones: no lamp is calculated live.
+- **If you move furniture or change a lamp**, the shadows stay where they were
+  until you prepare the light again. The lamps are listed in `lamps()` in
+  `tools/bake/bake.c`. With the site running on port 8765, run this inside
+  `tools/bake`: `python3 export.py`, then
+  `gcc -O3 -march=native -ffast-math -fopenmp bake.c -o bake -lm && ./bake 260`,
+  then `python3 pack.py`. It takes about 7 minutes. Changing text, colours of
+  small things, or links needs none of this.
+- `assets/room-wide.webp` and `assets/room-tall.webp` are still pictures shown
+  while the 3D room loads. Replace them with new screenshots if the room changes.
+- Speed: `js/quality.js` picks a level for each device. Phones, tablets and
+  integrated graphics get **low** (no glow effect); most laptops **medium**;
+  dedicated graphics cards **high**. `keepSmooth` in `js/main.js` watches the
+  frame rate and lowers the sharpness, then the glow, if it drops. When nobody
+  is touching the page the room rests at 30 frames a second to save battery.
+- If you add an object that moves or blinks, nothing else is needed:
+  `js/batch.js` tries every animation before gluing pieces together and leaves
+  anything that moved alone.
 - To move the camera's resting position, change `VIEW` in `js/main.js`.
 - The driving demo is a simplified toy inspired by the Traffic Jam Assist
   project. It is not the Simulink model.

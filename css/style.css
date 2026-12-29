@@ -31,19 +31,21 @@ a:hover { color: #9af0df; }
 #scene.grab { cursor: grab; }
 #scene.point { cursor: pointer; }
 
-#loading {
-  position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg);
-  color: var(--muted); font-size: 15px; z-index: 50; transition: opacity .5s ease;
-}
-#loading.done { opacity: 0; pointer-events: none; }
+/* the still picture of the room fades into the live one; the page's buttons already work on top of it */
+#loading { position: fixed; inset: 0; background: var(--bg); z-index: 5; overflow: hidden; pointer-events: none; transition: opacity .7s ease, visibility .7s; }
+#loading img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#loading.done { opacity: 0; visibility: hidden; }
+.load-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.load-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; overflow: hidden; background: rgba(94, 224, 200, .14); }
+.load-bar::after { content: ''; position: absolute; inset: 0; width: 34%; background: var(--accent); animation: loadbar 1.3s ease-in-out infinite; }
+@keyframes loadbar { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 
 /* ---- pills (the rounded buttons) ---- */
 .pill {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 44px; padding: 0 18px; border-radius: 22px;
-  border: 1px solid var(--line); background: rgba(14, 16, 22, .82); color: var(--text);
+  border: 1px solid var(--line); background: rgba(14, 16, 22, .88); color: var(--text);
   font: 500 14px/1 var(--font); text-decoration: none; cursor: pointer; white-space: nowrap;
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   transition: background .15s ease, border-color .15s ease, color .15s ease;
 }
 .pill:hover { background: var(--surface-2); border-color: #596072; color: #fff; }
@@ -138,9 +140,15 @@ body.listing .topbar { background: var(--bg); padding-bottom: 12px; border-botto
 .hotspot:hover .name, .hotspot.on .name, .hotspot:focus-visible .name, .hotspot.peek .name { opacity: 1; transform: translate(-50%, 0); }
 .hotspot.peek .dot { background: var(--accent); transform: scale(1.25); box-shadow: 0 0 0 7px rgba(94, 224, 200, .25); }
 .hotspot.peek .name { border-color: rgba(94, 224, 200, .6); }
+/* a ring that spreads out from each dot (moves and fades only, which phones can do for free) */
+.hotspot .dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; }
+#loading:not(.done) ~ #hotspots { opacity: 0; }
+#hotspots { transition: opacity .6s ease; }
 @media (prefers-reduced-motion: no-preference) {
-  .hotspot .dot { animation: pulse 2.6s ease-in-out infinite; }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 12px rgba(94, 224, 200, .08), 0 0 18px 6px rgba(94, 224, 200, .3), 0 0 0 1px rgba(14, 16, 22, .5); } }
+  .hotspot .dot::after { animation: ring 2.8s ease-out infinite; }
+  .hotspot:nth-child(3n) .dot::after { animation-delay: .9s; }
+  .hotspot:nth-child(3n + 1) .dot::after { animation-delay: 1.8s; }
+  @keyframes ring { 0% { opacity: .85; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(2.6); } }
 }
 
 /* ---- side panel ---- */
@@ -148,7 +156,6 @@ body.listing .topbar { background: var(--bg); padding-bottom: 12px; border-botto
   position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); z-index: 30;
   display: flex; flex-direction: column; gap: 20px; padding: 20px 28px 20px;
   background: rgba(16, 18, 25, .94); border-left: 1px solid var(--line);
-  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   overflow-y: auto; overscroll-behavior: contain;
   animation: slideIn .35s ease both;
 }

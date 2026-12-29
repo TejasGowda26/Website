@@ -32,12 +32,24 @@
   <link rel="modulepreload" href="js/props.js">
   <link rel="modulepreload" href="js/details.js">
   <link rel="modulepreload" href="js/batch.js">
+  <link rel="modulepreload" href="js/light.js">
+  <link rel="preload" href="assets/light-surfaces.webp" as="fetch" crossorigin>
+  <link rel="preload" href="assets/light-volume.webp" as="fetch" crossorigin>
+  <link rel="preload" href="assets/light-around.webp" as="fetch" crossorigin>
   <link rel="modulepreload" href="vendor/addons/geometries/RoundedBoxGeometry.js">
 </head>
 <body>
   <canvas id="scene" aria-hidden="true"></canvas>
 
-  <div id="loading" role="status">Setting up the room…</div>
+  <!-- A still picture of the room, shown at once while the 3D version gets ready behind it -->
+  <div id="loading" role="status">
+    <picture>
+      <source media="(max-aspect-ratio: 4/5)" srcset="assets/room-tall.webp">
+      <img src="assets/room-wide.webp" alt="" fetchpriority="high" decoding="async">
+    </picture>
+    <span class="load-bar" aria-hidden="true"></span>
+    <span class="load-text">Setting up the room…</span>
+  </div>
 
   <header class="topbar">
     <nav aria-label="Sections">

@@ -1,0 +1,4 @@
+*.f32
+room.bin
+/bake
+__pycache__/

@@ -1,36 +1,21 @@
 // quality.js — decides how much visual effort this device can handle, before
-// the room is built. There are three levels:
+// the room is built. The lighting is prepared in advance (see light.js) and is the
+// same everywhere, so the levels only differ in sharpness and in the soft glow:
 //
-//   high    dedicated graphics cards: everything on (ambient occlusion, glow,
-//           live shadows, live reflections, all five soft "area" lights)
-//   medium  most laptops: glow on, no ambient occlusion, shadows only redrawn
-//           while something moves, painted reflections, two area lights
-//   low     phones, tablets and older/integrated graphics: no post effects,
-//           shadows from the main light only, no area lights, lower resolution
+//   high    dedicated graphics cards: full sharpness, glow around bright things
+//   medium  most laptops: slightly lower sharpness on very fine screens, glow
+//   low     phones, tablets and older/integrated graphics: no glow effect
 //
 // main.js also watches the frame rate while the site runs, and lowers the
-// resolution (and then the level) by itself if the device can't keep up.
+// sharpness (and then the glow) by itself if the device can't keep up.
 // Add ?quality=low, ?quality=medium or ?quality=high to the address to force a level.
 
 export const LEVELS = ['low', 'medium', 'high'];
 
-// Settings for each level. Every number here is used somewhere in main.js or furniture.js.
 export const SETTINGS = {
-  high: {
-    maxPixelRatio: 2, ao: true, bloom: true,
-    shadowSize: 2048, softShadows: true, liveShadows: true, windowShadow: true,
-    areaLights: 'all', shelfLights: 4, liveReflections: true, skySize: 2048, dust: 150,
-  },
-  medium: {
-    maxPixelRatio: 1.5, ao: false, bloom: true,
-    shadowSize: 1024, softShadows: true, liveShadows: false, windowShadow: true,
-    areaLights: 'main', shelfLights: 4, liveReflections: false, skySize: 2048, dust: 120,
-  },
-  low: {
-    maxPixelRatio: 1.5, ao: false, bloom: false,
-    shadowSize: 1024, softShadows: false, liveShadows: false, windowShadow: false,
-    areaLights: 'none', shelfLights: 2, liveReflections: false, skySize: 1024, dust: 70,
-  },
+  high: { maxPixelRatio: 2, bloom: true, skySize: 2048, dust: 150 },
+  medium: { maxPixelRatio: 1.5, bloom: true, skySize: 2048, dust: 120 },
+  low: { maxPixelRatio: 1.5, bloom: false, skySize: 1024, dust: 70 },
 };
 
 // What the browser says about the graphics chip, e.g. "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 ...)".
