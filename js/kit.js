@@ -23,14 +23,22 @@ export const LAYOUT = {
 
 // ---- materials -----------------------------------------------------------------
 export const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.0, ...extra });
+// The big flat surfaces have their own detailed picture of the light that falls on them (see light.js).
+// surface: 'floor' | 'back' | 'left' | 'right' | 'panel' | 'desk'
+export const onSurface = (surface, material) => { material.userData.surface = surface; return material; };
 export const metal = (color, rough = 0.35) => mat(color, { roughness: rough, metalness: 0.85 });
-export const glow = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), toneMapped: false });
+// Glowing colours are brighter than 1 so the glow effect picks them up. Without that effect they would
+// just turn white, so on those devices they are dimmed to keep their colour.
+let brightest = Infinity;
+export const setGlowLimit = (x) => { brightest = x; };
+const dim = (r, g, b) => { const k = Math.min(1, brightest / Math.max(r, g, b)); return [r * k, g * k, b * k]; };
+export const glow = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color(...dim(r, g, b)), toneMapped: false });
 export const glass = (opacity = 0.12) => new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.04, metalness: 0, transparent: true, opacity, envMapIntensity: 0.9, depthWrite: false });
 
 // ---- shapes ---------------------------------------------------------------------
 export function shadow(mesh) { mesh.castShadow = true; mesh.receiveShadow = true; return mesh; }
 export function box(w, h, d, material) { return shadow(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material)); }
-export function rbox(w, h, d, material, r = 0.02) { return shadow(new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, r), material)); }
+export function rbox(w, h, d, material, r = 0.02) { return shadow(new THREE.Mesh(new RoundedBoxGeometry(w, h, d, r < 0.009 ? 1 : r < 0.022 ? 2 : 3, r), material)); }
 export function cyl(rTop, rBottom, h, material, seg = 28) { return shadow(new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBottom, h, seg), material)); }
 export function ball(r, material, seg = 24) { return shadow(new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.round(seg * 0.66)), material)); }
 export function torus(r, tubeR, material, seg = 48) { return shadow(new THREE.Mesh(new THREE.TorusGeometry(r, tubeR, 14, seg), material)); }
@@ -68,10 +76,15 @@ export function leaf(len, wid, material, bend = 0.25) {
       p.setX(i, x);
       p.setZ(i, Math.abs(x) * 0.35 - bend * len * v * v);
     }
+    // how far each point moves when the leaf sways: nothing at the stem, most at the tip
+    const sway = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) sway[i * 2] = Math.max(0, p.getY(i));
+    geo.setAttribute('sway', new THREE.BufferAttribute(sway, 2));
     geo.computeVertexNormals();
     leafCache[key] = geo;
   }
   const m = new THREE.Mesh(leafCache[key], material);
+  m.userData.sway = { k: 0, ph: 0 };
   m.castShadow = true; m.receiveShadow = true;
   return m;
 }

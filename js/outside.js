@@ -4,8 +4,11 @@
 // moves, like a real view. It is always a purple evening, just after sunset.
 
 import * as THREE from 'three';
-import { mat, box, cyl, ball, at, makeCanvas, canvasTexture, seededRandom, LAYOUT } from './kit.js';
+import { box, cyl, ball, at, makeCanvas, canvasTexture, seededRandom, LAYOUT } from './kit.js';
 import { drawSky, EVENING } from './sky.js';
+
+// Things outside are far away and softly lit, so they use the cheapest kind of lit material.
+const mat = (color) => new THREE.MeshLambertMaterial({ color });
 
 const GROUND = -10;        // the room is a few floors up, so the street is below y = 0
 
@@ -31,21 +34,21 @@ function facadeTextures(seed, tint) {
   return [t1, t2];
 }
 
-export function buildOutside(scene) {
+export function buildOutside(scene, q) {
   const WIN = LAYOUT.WIN;
   const g = new THREE.Group(); scene.add(g);
   const rnd = seededRandom(26);
 
   // ---- sky: a huge picture far behind everything ---------------------------------
-  const skyCanvas = makeCanvas(2048, 1024);
+  const skyCanvas = makeCanvas(q.skySize, q.skySize / 2);
   const skyTex = canvasTexture(skyCanvas);
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(240, 120), new THREE.MeshBasicMaterial({ map: skyTex, fog: false, toneMapped: false }));
   sky.position.set(WIN.x, 24, -75); g.add(sky);
 
   // ---- buildings --------------------------------------------------------------------
   const variants = [facadeTextures(3, '#8d99ab'), facadeTextures(8, '#a39a90'), facadeTextures(15, '#7f8b9c'), facadeTextures(21, '#9aa3ad')]
-    .map(([map, emissiveMap]) => new THREE.MeshStandardMaterial({ map, emissiveMap, emissive: '#ffffff', emissiveIntensity: 0, roughness: 0.9 }));
-  const roofMat = mat('#3a3f4a', { roughness: 1 });
+    .map(([map, emissiveMap]) => new THREE.MeshLambertMaterial({ map, emissiveMap, emissive: '#ffffff', emissiveIntensity: 0 }));
+  const roofMat = mat('#3a3f4a');
   const rows = [
     { z: -11, count: 4, top: [-1.4, 0.7], w: [3, 5], spread: 15 },
     { z: -21, count: 8, top: [0.1, 2.9], w: [4, 7], spread: 26 },
@@ -71,7 +74,7 @@ export function buildOutside(scene) {
   }
 
   // ---- trees just below the window: Bengaluru is the "garden city" -----------------------
-  const treeMats = [mat('#2f6b3f', { roughness: 1 }), mat('#3d7d4a', { roughness: 1 }), mat('#27593a', { roughness: 1 })];
+  const treeMats = [mat('#2f6b3f'), mat('#3d7d4a'), mat('#27593a')];
   for (let i = 0; i < 16; i++) {
     const x = WIN.x - 14 + i * 1.9 + rnd() * 1.2, z = -4.2 - rnd() * 2.6, r = 1.1 + rnd() * 0.9;
     const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), treeMats[i % 3]);
@@ -81,14 +84,14 @@ export function buildOutside(scene) {
   }
 
   // ---- an elevated metro line with a train that passes now and then ------------------------
-  const concrete = mat('#8a8f98', { roughness: 0.95 });
+  const concrete = mat('#8a8f98');
   g.add(at(new THREE.Mesh(new THREE.BoxGeometry(90, 0.45, 2.2), concrete), WIN.x, 0.15, -13.5));
   g.add(at(new THREE.Mesh(new THREE.BoxGeometry(90, 0.5, 0.12), concrete), WIN.x, 0.6, -12.45));
   for (let i = -5; i <= 5; i++) g.add(at(new THREE.Mesh(new THREE.BoxGeometry(0.9, 10, 0.9), concrete), WIN.x + i * 8, -5, -13.5));
   const train = new THREE.Group(); g.add(train);
-  const carMat = mat('#d9dde4', { roughness: 0.5, metalness: 0.3 });
-  const stripe = mat('#7a3fa0', { roughness: 0.6 });
-  const trainWindows = new THREE.MeshStandardMaterial({ color: '#27303d', emissive: '#ffe2a8', emissiveIntensity: 0.2, roughness: 0.3 });
+  const carMat = mat('#d9dde4');
+  const stripe = mat('#7a3fa0');
+  const trainWindows = new THREE.MeshLambertMaterial({ color: '#27303d', emissive: '#ffe2a8', emissiveIntensity: 0.2 });
   for (let i = 0; i < 4; i++) {
     const car = new THREE.Group(); car.position.x = i * 4.25;
     car.add(at(new THREE.Mesh(new THREE.BoxGeometry(4.1, 1.15, 1.3), carMat), 0, 0.6, 0));
@@ -116,13 +119,13 @@ export function buildOutside(scene) {
   plane.position.set(-70, 14, -60); g.add(plane);
 
   // ---- balcony railing right outside the glass --------------------------------------------------
-  const rail = mat('#15171d', { roughness: 0.4, metalness: 0.6 });
+  const rail = mat('#15171d');
   g.add(at(box(WIN.w + 1.2, 0.05, 0.06, rail), WIN.x, WIN.y - WIN.h / 2 + 0.34, -0.95));
   g.add(at(box(WIN.w + 1.2, 0.04, 0.04, rail), WIN.x, WIN.y - WIN.h / 2 - 0.3, -0.95));
   for (let i = 0; i <= 14; i++) g.add(at(cyl(0.012, 0.012, 0.64, rail, 6), WIN.x - WIN.w / 2 - 0.6 + i * ((WIN.w + 1.2) / 14), WIN.y - WIN.h / 2 + 0.02, -0.95));
-  g.add(at(box(WIN.w + 1.6, 0.12, 1.1, mat('#6f7480', { roughness: 0.9 })), WIN.x, WIN.y - WIN.h / 2 - 0.42, -0.75));
+  g.add(at(box(WIN.w + 1.6, 0.12, 1.1, mat('#6f7480')), WIN.x, WIN.y - WIN.h / 2 - 0.42, -0.75));
   // a planter box on the balcony
-  g.add(at(box(1.0, 0.2, 0.22, mat('#7a4a32', { roughness: 0.8 })), WIN.x + 0.35, WIN.y - WIN.h / 2 - 0.2, -0.6));
+  g.add(at(box(1.0, 0.2, 0.22, mat('#7a4a32')), WIN.x + 0.35, WIN.y - WIN.h / 2 - 0.2, -0.6));
   for (let i = 0; i < 7; i++) {
     const b = ball(0.09 + rnd() * 0.05, treeMats[i % 3], 10);
     g.add(at(b, WIN.x - 0.05 + i * 0.13, WIN.y - WIN.h / 2 - 0.04 + rnd() * 0.06, -0.6));

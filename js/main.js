@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { buildRoom } from './room.js';
 import { TrafficDemo } from './demo.js';
 import { profile, items, tourOrder } from './content.js';
+import { pickLevel, SETTINGS } from './quality.js';
+import { loadLight } from './light.js';
 
 const $ = (sel) => document.querySelector(sel);
 const params = new URLSearchParams(location.search);
@@ -102,25 +104,31 @@ function closeList() {
 }
 
 buildList();
+// "Take the wheel" pressed while the 3D room is still loading: remember it and start as soon as it's ready.
+let wantsDrive = false;
+$('#cta').addEventListener('click', () => { if (!app) { wantsDrive = true; $('#cta').textContent = 'Starting…'; } });
 document.querySelectorAll('.topbar [data-section]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); openList(a.dataset.section); }));
 $('#viewToggle').addEventListener('click', () => (listEl.hidden ? openList() : closeList()));
 
 // =============================================================================
 //  The 3D room
 // =============================================================================
-function start3D() {
+async function start3D() {
   const canvas = $('#scene');
+  const chosen = pickLevel(params);
+  let level = chosen.level;
+  const q = SETTINGS[level];
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // Smooth edges come from "antialias" when drawing straight to the screen, and from the glow effect's own buffer otherwise.
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: !q.bloom, stencil: false, powerPreference: 'high-performance' });
   } catch (err) {
     return null;                         // no WebGL on this device: the list view takes over
   }
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const lightPictures = loadLight();     // starts downloading now, used once the room is built
+  lightPictures.catch(() => {});
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.0;
 
   const scene = new THREE.Scene();
   const FOV = 40;
@@ -130,52 +138,36 @@ function start3D() {
   // ---- the monitor's driving demo and the room itself ------------------------------
   const demoCanvas = document.createElement('canvas'); demoCanvas.width = 1024; demoCanvas.height = 320;
   const demo = new TrafficDemo(demoCanvas);
-  const room = buildRoom(scene, { demoCanvas, photoUrl: profile.photo });
+  const light = await lightPictures;
+  const room = buildRoom(scene, { demoCanvas, photoUrl: profile.photo, q, light });
   const PX = room.LAYOUT.PX;             // centre line of the desk and monitor
 
-  // ---- reflections: take a 360° snapshot of the room and let shiny things mirror it ----
+  // ---- reflections: a 360° picture of the room that shiny things mirror (see light.js) ----
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const cubeTarget = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
-  const cubeCam = new THREE.CubeCamera(0.1, 90, cubeTarget); cubeCam.position.set(0.5, 1.5, 2.8);
-  let envTarget = null;
-  scene.environmentIntensity = 0.6;
-  // The room has no front wall or ceiling, so while taking the snapshot the empty space
-  // around it is painted a dim warm wall colour instead of the purple sky haze.
-  const snapshotBackdrop = new THREE.Color('#3b2c26');
-  function refreshReflections() {
-    const bg = scene.background; scene.background = snapshotBackdrop;
-    cubeCam.update(renderer, scene);
-    scene.background = bg;
-    const fresh = pmrem.fromCubemap(cubeTarget.texture);
-    scene.environment = fresh.texture;
-    envTarget?.dispose(); envTarget = fresh;
-  }
-  renderer.toneMappingExposure = 1.06;
+  scene.environment = pmrem.fromEquirectangular(light.sphere).texture;
+  pmrem.dispose();
   document.fonts?.ready.then(() => room.refreshers.forEach((f) => f()));
 
-  // ---- soft glow around bright things ("bloom"); skipped quietly if it fails to load ----
-  let composer = null;
-  Promise.all([
-    import('three/addons/postprocessing/EffectComposer.js'),
-    import('three/addons/postprocessing/RenderPass.js'),
-    import('three/addons/postprocessing/UnrealBloomPass.js'),
-    import('three/addons/postprocessing/OutputPass.js'),
-    import('three/addons/postprocessing/GTAOPass.js'),
-  ]).then(([ec, rp, bp, op, ao]) => {
-    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
-    const c = new ec.EffectComposer(renderer, target);
-    c.addPass(new rp.RenderPass(scene, camera));
-    // ambient occlusion: soft contact shadows where surfaces meet (under books, in corners)
-    const gtao = new ao.GTAOPass(scene, camera, size.x, size.y);
-    gtao.updateGtaoMaterial({ radius: 0.32, distanceExponent: 1.6, thickness: 1.3, scale: 1.25, samples: 12 });
-    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
-    gtao.blendIntensity = 0.95;
-    c.addPass(gtao);
-    c.addPass(new bp.UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.2, 0.7, 1.25));
-    c.addPass(new op.OutputPass());
-    composer = c; resize();
-  }).catch(() => { composer = null; });
+  // ---- soft glow around bright things ("bloom") -----------------------------
+  //      Only on devices that can afford it; skipped quietly if it fails to load.
+  let composer = null, bloomPass = null;
+  if (q.bloom) {
+    try {
+      const [ec, rp, bp, op] = await Promise.all([
+        import('three/addons/postprocessing/EffectComposer.js'),
+        import('three/addons/postprocessing/RenderPass.js'),
+        import('three/addons/postprocessing/UnrealBloomPass.js'),
+        import('three/addons/postprocessing/OutputPass.js'),
+      ]);
+      const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+      const c = new ec.EffectComposer(renderer, target);
+      c.addPass(new rp.RenderPass(scene, camera));
+      bloomPass = new bp.UnrealBloomPass(new THREE.Vector2(4, 4), 0.22, 0.7, 1.25);
+      c.addPass(bloomPass);
+      c.addPass(new op.OutputPass());
+      composer = c;
+    } catch (err) { composer = null; }
+  }
 
   const touch = matchMedia('(pointer: coarse)').matches;
   if (touch) {
@@ -190,9 +182,9 @@ function start3D() {
   const cur = { pos: new THREE.Vector3(-1, 1.72, 7.5), target: new THREE.Vector3(0.55, 1.36, 0), sx: 0, sy: 0 };
   const goal = { pos: cur.pos.clone(), target: cur.target.clone(), sx: 0, sy: 0 };
   let firstLayout = true;
-  // lowPower turns on by itself on slow devices. Add ?quality=low or ?quality=high to the address to force it.
-  const forced = params.get('quality');
-  let frames = 0, slowTime = 0, lowPower = forced === 'low';
+  // How sharp the picture is: 1 = the device's full sharpness (up to this level's limit).
+  // Lowered by itself if the frame rate drops (see keepSmooth below).
+  let sharpness = 1, frames = 0;
   let snap = true;                        // jump straight to the goal (first frame, reduced motion)
 
   // The resting view: a little left of centre, looking slightly across the room.
@@ -407,9 +399,12 @@ function start3D() {
   // ---- window size ------------------------------------------------------------------------------------
   function resize() {
     W = innerWidth; H = innerHeight;
-    renderer.setPixelRatio(lowPower ? 1 : Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.max(0.6, Math.min(devicePixelRatio, q.maxPixelRatio) * sharpness));
     renderer.setSize(W, H, false);
-    composer?.setSize(W, H);
+    if (composer) {
+      composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(W, H);
+      const px = renderer.getPixelRatio() / 2; bloomPass.setSize(W * px, H * px);       // the glow is blurry anyway: half size looks the same
+    }
     camera.aspect = W / H;
     roomPose();                                       // works out how far the view can pan on this screen
     if (firstLayout && panMax > 0) panX = Math.min(panMax, PX - VIEW.lookX);   // on phones, start centred on the desk
@@ -422,9 +417,17 @@ function start3D() {
   // ---- the loop that runs every frame --------------------------------------------------------------------
   const clock = new THREE.Clock();
   const v = new THREE.Vector3();
+  let screenClock = 0, lastDraw = 0, lastTouch = 0;
+  for (const ev of ['pointermove', 'pointerdown', 'keydown', 'resize']) addEventListener(ev, () => { lastTouch = performance.now(); }, { passive: true });
   function frame() {
     requestAnimationFrame(frame);
-    const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
+    // Take it easy when nothing is happening: 30 frames a second while the room just sits there,
+    // 60 while the camera moves, an object is open or someone is driving. Saves battery and heat.
+    const now = performance.now();
+    const idle = mode === 'room' && !hoverId && level !== 'high' && now - lastTouch > 1200 && cur.pos.distanceToSquared(goal.pos) < 1e-4;
+    if (now - lastDraw < (idle ? 31 : 10.5)) return;
+    lastDraw = now;
+    const rawDt = clock.getDelta(), dt = Math.min(rawDt, 0.1), t = clock.elapsedTime;
     if (!listEl.hidden) return;                       // nothing to draw while the plain list is open
 
     // camera glides towards its goal
@@ -440,7 +443,10 @@ function start3D() {
 
     // driving demo
     demo.update(dt, mode === 'drive' ? (keys.right ? 1 : 0) - (keys.left ? 1 : 0) : 0);
-    demo.draw(); room.demoTexture.needsUpdate = true;
+    // Redrawing the monitor picture and sending it to the graphics chip is costly, so it
+    // happens 30 times a second (every frame only while driving, on stronger devices).
+    screenClock += dt;
+    if (screenClock >= (mode === 'drive' ? (level === 'low' ? 1 / 32 : 0) : level === 'low' ? 1 / 21 : 1 / 31)) { screenClock = 0; demo.draw(); room.demoTexture.needsUpdate = true; }
     room.wheel.rotation.z = -(demo.steer * 1.5 + demo.torque * 0.7);
 
     room.tick(t, dt);                                 // curtains, leaves, dust, clock, train
@@ -450,6 +456,7 @@ function start3D() {
       const it = room.items[id];
       const want = (id === hoverId && mode !== 'drive') || id === focusId ? 1 : 0;
       it.hover += (want - it.hover) * Math.min(1, dt * 6);
+      if (it.hover < 0.002 && want === 0) it.hover = 0;
       it.tick?.(t, dt, it.hover);
     }
 
@@ -458,28 +465,53 @@ function start3D() {
       for (const id in hotspots) {
         v.copy(room.items[id].anchor).project(camera);
         const x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H;
-        const b = hotspots[id];
-        b.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+        const b = hotspots[id], tr = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+        if (b._tr !== tr) { b.style.transform = tr; b._tr = tr; }      // only touch the page when the dot actually moved
         b.classList.toggle('on', id === hoverId);
       }
     }
 
-    if (composer && !lowPower) composer.render(); else renderer.render(scene, camera);
-    if (++frames === 2) { refreshReflections(); $('#loading').classList.add('done'); }
-
-    // If the first couple of seconds run slowly, switch off the glow effect and
-    // draw at a lower resolution so older laptops and phones stay smooth.
-    if (!lowPower && forced !== 'high' && frames > 20 && frames <= 110) {
-      slowTime += dt;
-      if (frames === 110 && slowTime / 90 > 0.045) { lowPower = true; renderer.setPixelRatio(1); renderer.setSize(W, H, false); }
-    }
+    if (composer) composer.render(); else renderer.render(scene, camera);
+    if (++frames === 2) { $('#loading').classList.add('done'); }
+    keepSmooth(rawDt, idle);
   }
+
+  // ---- keeping it smooth --------------------------------------------------------------------------------
+  // Once a second, check the frame rate. If it stays under two thirds of what it should be, give up
+  // something, cheapest loss first: a little sharpness, then the glow, then more sharpness.
+  // If it later runs comfortably fast again, sharpness creeps back up.
+  let speedTime = 0, speedFrames = 0, slowSecs = 0, fastSecs = 0, wasIdle = false;
+  function keepSmooth(rawDt, idle) {
+    if (idle !== wasIdle) { wasIdle = idle; speedTime = 0; speedFrames = 0; return; }
+    if (chosen.forced || document.hidden || frames < 40 || rawDt > 0.5) return;   // ignore start-up hiccups and tab switches
+    speedTime += rawDt; speedFrames++;
+    if (speedTime < 1) return;
+    const fps = speedFrames / speedTime; speedTime = 0; speedFrames = 0;
+    const want = idle ? 30 : 60;
+    if (fps < want * 0.67) { slowSecs++; fastSecs = 0; } else if (fps > want * 0.9) { fastSecs++; slowSecs = 0; } else { slowSecs = 0; fastSecs = 0; }
+    if (slowSecs >= 2) {
+      slowSecs = 0;
+      if (sharpness > 0.75) { sharpness = Math.max(0.7, sharpness - 0.15); resize(); }
+      else if (composer) { composer.dispose(); composer = null; level = 'low'; resize(); }
+      else if (sharpness > 0.6) { sharpness = 0.6; resize(); }
+    } else if (fastSecs >= 4 && sharpness < 1) { fastSecs = 0; sharpness = Math.min(1, sharpness + 0.1); resize(); }
+  }
+
+  // Prepare every shader before the first frame, without freezing the page while it happens.
+  // (With the glow effect on, the room is drawn into an off-screen picture first, which needs
+  // its own version of each shader, so that is the one to prepare.)
+  try {
+    if (composer) renderer.setRenderTarget(composer.renderTarget1);
+    await Promise.race([renderer.compileAsync(scene, camera), new Promise((r) => setTimeout(r, 10000))]);
+  } catch (err) { /* older browsers: shaders are prepared on the first frame instead */ }
+  renderer.setRenderTarget(null);
   frame();
 
-  return { focus, unfocus, enterDrive, exitDrive, demo, room, camera, scene, renderer };
+  return { focus, unfocus, enterDrive, exitDrive, demo, room, camera, scene, renderer, level: () => level, sharpness: () => sharpness, chosen };
 }
 
-app = start3D();
+app = await start3D().catch((err) => { console.error(err); return null; });      // anything going wrong falls back to the plain list
+$('#cta').textContent = 'Take the wheel';
 if (!app) {
   document.body.classList.add('no-webgl');
   $('#loading').classList.add('done');
@@ -487,7 +519,7 @@ if (!app) {
 } else {
   const h = location.hash.slice(1);
   if (params.has('simple')) openList();
-  else if (h === 'drive') app.enterDrive();
+  else if (h === 'drive' || wantsDrive) app.enterDrive();
   else if (byId[h]) app.focus(h);
   else if (h) openList(h);
   window.__app = app;                    // handy for poking at things in the browser console

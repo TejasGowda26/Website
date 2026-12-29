@@ -4,11 +4,7 @@
 // the plants, and small touches like the wall clock and floating dust.
 
 import * as THREE from 'three';
-import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
-import { EVENING } from './sky.js';
-import { ACCENT, FONT, LAYOUT, mat, metal, glow, glass, shadow, box, rbox, cyl, ball, torus, at, rot, tube, rod, leaf, makeCanvas, canvasTexture, seededRandom } from './kit.js';
-
-RectAreaLightUniformsLib.init();       // needed once so soft "area" lights work
+import { ACCENT, FONT, LAYOUT, mat, metal, onSurface, glow, glass, shadow, box, rbox, cyl, ball, torus, at, rot, tube, rod, leaf, makeCanvas, canvasTexture, seededRandom } from './kit.js';
 
 const { PX, DESK_Y, DESK_W, WIN, WALL_LEFT, WALL_RIGHT, SHELF_TOP, SHELF_LOW } = LAYOUT;
 
@@ -29,6 +25,36 @@ function woodFloorTexture() {
         g.beginPath(); g.moveTo(gx, y + 4); g.bezierCurveTo(gx + (r() - 0.5) * 12, y + len * 0.33, gx + (r() - 0.5) * 12, y + len * 0.66, gx + (r() - 0.5) * 6, y + len - 4); g.stroke();
       }
       y += len;
+    }
+  }
+  const t = canvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+
+// Fine wood grain, pale so the material's own colour shows through. flat = grain runs left to right.
+function woodGrainTexture(flat = false) {
+  const c = makeCanvas(flat ? 1024 : 128, flat ? 128 : 1024), g = c.getContext('2d'), r = seededRandom(flat ? 31 : 19);
+  if (flat) { g.translate(0, 128); g.rotate(-Math.PI / 2); }          // draw the same picture on its side
+  g.fillStyle = '#e4d8cc'; g.fillRect(0, 0, 128, 1024);
+  for (let i = 0; i < 90; i++) {
+    const x = r() * 128, w = 0.5 + r() * 2.4, dark = r() < 0.7;
+    g.strokeStyle = dark ? `rgba(74,40,20,${0.08 + r() * 0.2})` : `rgba(255,246,232,${0.1 + r() * 0.2})`; g.lineWidth = w;
+    g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + (r() - 0.5) * 22, 340, x + (r() - 0.5) * 22, 680, x + (r() - 0.5) * 12, 1024); g.stroke();
+  }
+  for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(60,32,16,${0.1 + r() * 0.22})`; g.fillRect(r() * 128, r() * 1024, 0.8, 6 + r() * 26); }   // pores
+  return canvasTexture(c);
+}
+
+// Painted plaster: very faint mottling, so the walls don't look like plain digital colour.
+function plasterTexture() {
+  const c = makeCanvas(256, 256), g = c.getContext('2d'), r = seededRandom(5);
+  g.fillStyle = '#efefef'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 420; i++) {
+    const x = r() * 256, y = r() * 256, s = 8 + r() * 34, light = r() < 0.5;
+    for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {     // wrap round the edges so it tiles
+      if (x + ox < -s || x + ox > 256 + s || y + oy < -s || y + oy > 256 + s) continue;
+      const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, s);
+      gr.addColorStop(0, light ? 'rgba(255,255,255,0.10)' : 'rgba(170,165,160,0.10)'); gr.addColorStop(1, 'rgba(200,200,200,0)');
+      g.fillStyle = gr; g.fillRect(x + ox - s, y + oy - s, s * 2, s * 2);
     }
   }
   const t = canvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
@@ -77,28 +103,31 @@ function deskDisplay() {
 }
 
 // =============================================================================
-export function buildFurniture(scene) {
+// q: the quality settings from quality.js (how many lights and shadows this device gets).
+export function buildFurniture(scene, q) {
   const out = { ticks: [], refreshers: [] };
   const add = (o) => { scene.add(o); return o; };
   const rnd = seededRandom(61);
 
   // ---- floor and rug -------------------------------------------------------------------
   const floorTex = woodFloorTexture(); floorTex.repeat.set(9, 7);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 14), mat('#ffffff', { map: floorTex, roughness: 0.3, metalness: 0.0, envMapIntensity: 1.25 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 14), onSurface('floor', mat('#ffffff', { map: floorTex, roughness: 0.3, envMapIntensity: 1.25 })));
   floor.rotation.x = -Math.PI / 2; floor.position.set(0.35, 0, 6.7); floor.receiveShadow = true; add(floor);
-  const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 2.4), mat('#ffffff', { map: rugTexture(), roughness: 1, envMapIntensity: 0.2 }));
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 2.4), onSurface('floor', mat('#ffffff', { map: rugTexture(), roughness: 1, envMapIntensity: 0.1 })));
   rug.rotation.x = -Math.PI / 2; rug.position.set(PX - 0.1, 0.008, 1.8); rug.receiveShadow = true; add(rug);
 
   // ---- walls, with a real opening for the window ---------------------------------------------
-  const wallMat = mat('#b3aba2', { roughness: 0.92, envMapIntensity: 0.4 });
+  const wallTex = plasterTexture();
+  const wall = (surface) => onSurface(surface, mat('#c4bbb1', { map: wallTex, roughness: 0.92, envMapIntensity: 0.4 }));
+  const wallMat = wall('back');
   const T = 0.3, wl = WALL_LEFT - T, wr = WALL_RIGHT + T;
   const wx0 = WIN.x - WIN.w / 2, wx1 = WIN.x + WIN.w / 2, wy0 = WIN.y - WIN.h / 2, wy1 = WIN.y + WIN.h / 2;
   add(at(box(wx0 - wl, 10, T, wallMat), (wx0 + wl) / 2, 5, -T / 2));              // left of the window
   add(at(box(wr - wx1, 10, T, wallMat), (wr + wx1) / 2, 5, -T / 2));              // right of the window
   add(at(box(WIN.w, 10 - wy1, T, wallMat), WIN.x, (10 + wy1) / 2, -T / 2));       // above
   add(at(box(WIN.w, wy0, T, wallMat), WIN.x, wy0 / 2, -T / 2));                   // below
-  add(at(box(T, 10, 14, wallMat), WALL_LEFT - T / 2, 5, 6.7));
-  add(at(box(T, 10, 14, wallMat), WALL_RIGHT + T / 2, 5, 6.7));
+  add(at(box(T, 10, 14, wall('left')), WALL_LEFT - T / 2, 5, 6.7));
+  add(at(box(T, 10, 14, wall('right')), WALL_RIGHT + T / 2, 5, 6.7));
   const skirt = mat('#ece7de', { roughness: 0.6 });
   add(at(box(wr - wl, 0.13, 0.025, skirt), (wl + wr) / 2, 0.065, 0.0125));
   add(at(box(0.025, 0.13, 14, skirt), WALL_LEFT + 0.0125, 0.065, 6.7));
@@ -113,7 +142,7 @@ export function buildFurniture(scene) {
   add(at(box(0.06, WIN.h, 0.09, frame), wx1 - 0.03, WIN.y, fz));
   add(at(box(0.05, WIN.h, 0.08, frame), WIN.x, WIN.y, fz));
   add(at(box(0.03, 0.12, 0.05, metal('#9aa0ab')), WIN.x + 0.06, WIN.y - 0.1, fz + 0.06));       // window handle
-  const pane = new THREE.Mesh(new THREE.PlaneGeometry(WIN.w - 0.1, WIN.h - 0.1), glass(0.1)); pane.position.set(WIN.x, WIN.y, fz); add(pane);
+  const pane = new THREE.Mesh(new THREE.PlaneGeometry(WIN.w - 0.1, WIN.h - 0.1), glass(0.1)); pane.material.roughness = 0.4; pane.position.set(WIN.x, WIN.y, fz); add(pane);
   add(at(rbox(WIN.w + 0.36, 0.05, 0.34, mat('#ece7de', { roughness: 0.5 }), 0.012), WIN.x, wy0 - 0.02, 0.06));
   // a little cactus and a watering can's worth of charm on the sill
   add(at(cyl(0.07, 0.055, 0.1, mat('#c96f4a', { roughness: 0.8 })), wx0 + 0.3, wy0 + 0.055, 0.1));
@@ -132,39 +161,27 @@ export function buildFurniture(scene) {
   for (const cx of [wx0 - 0.12, wx1 + 0.12]) {
     const h = rodY - 0.1, w = 0.5;
     const geo = new THREE.PlaneGeometry(w, h, 26, 12);
-    const m = shadow(new THREE.Mesh(geo, linen)); m.position.set(cx, rodY - h / 2 - 0.03, rodZ); add(m);
+    const m = new THREE.Mesh(geo, linen); m.userData.sway = { k: 1, ph: 0 }; m.position.set(cx, rodY - h / 2 - 0.03, rodZ); add(m);
     curtains.push({ geo, phase: cx });
     for (let i = 0; i < 6; i++) add(rot(at(torus(0.026, 0.005, brass, 12), cx - w / 2 + 0.05 + i * (w - 0.1) / 5, rodY, rodZ), 0, Math.PI / 2, 0));
   }
-  let curtainClock = 0;
-  const shapeCurtains = (t) => {
-    for (const { geo, phase } of curtains) {
-      const p = geo.attributes.position, uvs = geo.attributes.uv;
-      for (let i = 0; i < p.count; i++) {
-        const u = uvs.getX(i), v = uvs.getY(i);              // v = 1 at the rod, 0 at the floor
-        const loose = 1 - v;
-        p.setZ(i, Math.sin(u * Math.PI * 9) * (0.035 + 0.02 * loose) + Math.sin(t * 0.9 + u * 5 + phase) * 0.022 * loose * loose);
-      }
-      p.needsUpdate = true; geo.computeVertexNormals();
+  // Pleats are part of the shape; the gentle sway happens on the graphics chip (see SWAY in light.js),
+  // which only needs to know how loosely each point hangs.
+  for (const { geo, phase } of curtains) {
+    const p = geo.attributes.position, uvs = geo.attributes.uv, sway = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) {
+      const u = uvs.getX(i), loose = 1 - uvs.getY(i);        // loose = 0 at the rod, 1 at the floor
+      p.setZ(i, Math.sin(u * Math.PI * 9) * (0.035 + 0.02 * loose));
+      sway[i * 2] = 0.022 * loose * loose; sway[i * 2 + 1] = u * 5 + phase;
     }
-  };
-  shapeCurtains(0);
-  out.ticks.push((t, dt) => { curtainClock += dt; if (curtainClock > 0.05) { curtainClock = 0; shapeCurtains(t); } });
-
-  // ---- light from outside: a soft glow from the whole window, plus a soft beam that
-  //      throws the window's shape (and its frame's shadow) across the floor. Colours are set further down. ------
-  const windowGlow = new THREE.RectAreaLight('#ffffff', 4, WIN.w, WIN.h);
-  windowGlow.position.set(WIN.x, WIN.y, 0.08); windowGlow.lookAt(WIN.x, WIN.y, 5); add(windowGlow);
-  const sun = new THREE.SpotLight('#ffffff', 400, 34, 0.3, 0.35, 1.1);
-  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.camera.near = 3; sun.shadow.camera.far = 30;
-  add(sun); add(sun.target);
-  const hemi = new THREE.HemisphereLight('#dfe6ff', '#6b5646', 0.9); add(hemi);
+    geo.setAttribute('sway', new THREE.BufferAttribute(sway, 2)); geo.computeVertexNormals();
+  }
 
   // ---- slatted wood panel and two shelves with warm LED strips ------------------------------------------
   const panelW = 3.9, panelH = 3.8;
-  add(at(box(panelW, panelH, 0.04, mat('#22170f', { roughness: 0.8 })), PX, panelH / 2, 0.02));
+  add(at(box(panelW, panelH, 0.04, onSurface('panel', mat('#22170f', { roughness: 0.8, envMapIntensity: 0.2 }))), PX, panelH / 2, 0.02));
   const nSlats = 34, pitch = panelW / nSlats;
-  const slats = new THREE.InstancedMesh(new THREE.BoxGeometry(pitch * 0.62, panelH, 0.05), mat('#ffffff', { roughness: 0.5, envMapIntensity: 0.45 }), nSlats);
+  const slats = new THREE.InstancedMesh(new THREE.BoxGeometry(pitch * 0.62, panelH, 0.05), onSurface('panel', mat('#ffffff', { map: woodGrainTexture(), roughness: 0.5, envMapIntensity: 0.45 })), nSlats);
   const m4 = new THREE.Matrix4(), tint = new THREE.Color();
   for (let i = 0; i < nSlats; i++) {
     m4.setPosition(PX - panelW / 2 + pitch * (i + 0.5), panelH / 2, 0.065); slats.setMatrixAt(i, m4);
@@ -180,13 +197,13 @@ export function buildFurniture(scene) {
     add(at(rbox(shelfW, 0.05, 0.38, shelfMat, 0.008), PX, y, 0.28));
     for (const dx of [-1.3, 0, 1.3]) add(at(box(0.03, 0.03, 0.24, metal('#101116')), PX + dx, y - 0.04, 0.2));       // brackets
     add(at(new THREE.Mesh(new THREE.BoxGeometry(shelfW - 0.1, 0.012, 0.018), ledMat), PX, y - 0.032, 0.13));
-    for (const dx of [-0.95, 0.95]) { const p = new THREE.PointLight('#ffb062', 1.25, 2.6, 1.8); p.position.set(PX + dx, y - 0.16, 0.42); add(p); }
   }
 
   // ---- standing desk: two telescoping legs, T-shaped feet, a height keypad ---------------------------------
   {
+    const deskGrain = woodGrainTexture(true);
     const g = new THREE.Group(); g.position.set(PX, 0, 0.72); add(g);
-    const walnut = mat('#6a4630', { roughness: 0.34, envMapIntensity: 0.9 });
+    const walnut = onSurface('desk', mat('#8a5c3f', { map: deskGrain, roughness: 0.34, envMapIntensity: 0.9 }));
     const black = mat('#111216', { roughness: 0.45, metalness: 0.5 });
     const silver = metal('#c2c6cd', 0.3);
     g.add(at(rbox(DESK_W, 0.045, 0.95, walnut, 0.014), 0, DESK_Y - 0.0225, 0));
@@ -237,8 +254,6 @@ export function buildFurniture(scene) {
     const cone = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.095, 0.13, 24, 1, true), mat('#16181d', { roughness: 0.4, metalness: 0.4, side: THREE.DoubleSide })));
     shade.add(cone); shade.add(at(cyl(0.03, 0.03, 0.02, blk, 16), 0, 0.07, 0));
     shade.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 10), glow(3.0, 2.3, 1.4)), 0, -0.03, 0));
-    const lamp = new THREE.SpotLight('#ffc98c', 4.5, 2.6, 0.85, 0.9, 1.6);
-    lamp.position.set(head[0], head[1] - 0.03, head[2]); lamp.target.position.set(bx + 0.42, y0, bz + 0.42); add(lamp); add(lamp.target);
   }
 
   // ---- office chair, pushed back and turned towards the desk ----------------------------------------------------
@@ -337,13 +352,6 @@ export function buildFurniture(scene) {
     const tail = new THREE.Vector3(0, -0.04, -0.42).applyMatrix4(head.matrixWorld);
     add(tube([P(tail), [base.x + 0.05, 2.75, base.z + 0.02], [base.x + 0.024, 2.2, base.z + 0.02], [base.x + 0.026, 1.0, base.z + 0.022], [base.x + 0.03, 0.35, base.z + 0.02],
       [base.x + 0.18, 0.012, base.z - 0.05], [socket[0] - 0.1, 0.012, 0.12], [socket[0], socket[1] - 0.06, 0.03]], 0.006, mat('#0c0d10', { roughness: 0.6 }), 60));
-    const soft = new THREE.RectAreaLight('#ffe9d2', 5.5, 0.9, 0.9);
-    soft.position.copy(headPos).add(aim.clone().sub(headPos).normalize().multiplyScalar(0.25)); soft.lookAt(aim); add(soft);
-    const key = new THREE.SpotLight('#ffe6cc', 70, 15, 0.72, 0.85, 1.5);
-    key.position.set(PX + 3.1, 3.3, 3.4); key.target.position.copy(aim);    // further forward than the lamp, for nicer shadows
-    key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0005; key.shadow.radius = 7; key.shadow.camera.near = 0.6; key.shadow.camera.far = 14;
-    add(key); add(key.target);
-    out.key = key; out.soft = soft;
   }
 
   // ---- floor lamp with a glowing globe (right corner) -------------------------------------------------------------------
@@ -366,7 +374,6 @@ export function buildFurniture(scene) {
     // the wall socket both lamps plug into
     add(at(rbox(0.13, 0.09, 0.012, mat('#ece7de', { roughness: 0.45 }), 0.008), socket[0], socket[1], 0.006));
     for (const dx of [-0.03, 0.03]) add(at(rbox(0.032, 0.04, 0.03, dx < 0 ? dark : mat('#e9e4da', { roughness: 0.5 }), 0.006), socket[0] + dx, socket[1], 0.025));
-    const p = new THREE.PointLight('#ffc58a', 6.5, 7.5, 1.7); p.position.set(x - 0.05, 1.82, z + 0.1); add(p);
   }
 
   // ---- plants ------------------------------------------------------------------------------------------------------------
@@ -381,7 +388,6 @@ export function buildFurniture(scene) {
     for (let i = 0; i < 7; i++) { const a = i * 2.3, d = r * (0.35 + 0.45 * ((i * 37) % 10) / 10); const p = ball(r * 0.06, pebble, 8); p.scale.y = 0.6; g.add(at(p, Math.cos(a) * d, h - 0.008, Math.sin(a) * d)); }
     return g;
   };
-  const sway = [];
   // a tall fiddle-leaf fig beside the window
   {
     const g = pot(WIN.x - 0.45, 1.6, 0.23, 0.4, '#cfc8bb');
@@ -393,7 +399,7 @@ export function buildFurniture(scene) {
       const holder = new THREE.Group(); holder.position.copy(p); holder.rotation.y = i * 2.4; g.add(holder);
       const size = 0.3 + rnd() * 0.14;
       const l = leaf(size, size * 0.62, greens[i % 4], 0.28); l.rotation.x = 0.75 + rnd() * 0.5 - u * 0.35; l.position.z = 0.02;
-      holder.add(l); sway.push({ o: l, base: l.rotation.x, k: 0.035, ph: i });
+      holder.add(l); l.userData.sway = { k: 0.035, ph: i };
     }
     const topL = leaf(0.32, 0.2, greens[2], 0.15); topL.position.set(0.03, 1.95, 0.02); topL.rotation.x = 0.15; g.add(topL);
   }
@@ -406,7 +412,7 @@ export function buildFurniture(scene) {
       const holder = new THREE.Group(); holder.position.set(Math.cos(i * 2.4) * 0.06, 0.32, Math.sin(i * 2.4) * 0.06); holder.rotation.y = i * 2.4; g.add(holder);
       const len = 0.55 + rnd() * 0.5;
       const l = leaf(len, 0.09, i % 4 === 0 ? edge : blade, 0.04); l.rotation.x = 0.1 + rnd() * 0.22; holder.add(l);
-      sway.push({ o: l, base: l.rotation.x, k: 0.012, ph: i * 1.7 });
+      l.userData.sway = { k: 0.012, ph: i * 1.7 };
     }
   }
   // a pothos trailing from the top of the electrical cabinet (the cabinet itself is built in props.js)
@@ -424,7 +430,7 @@ export function buildFurniture(scene) {
         const p = curve.getPoint(0.12 + (i / n) * 0.88);
         const holder = new THREE.Group(); holder.position.copy(p); holder.rotation.y = i * 2.1 + vi; add(holder);
         const l = leaf(0.085 + rnd() * 0.035, 0.07, greens[(i + vi) % 4], 0.3); l.rotation.x = 1.5 + rnd() * 0.7; holder.add(l);
-        sway.push({ o: l, base: l.rotation.x, k: 0.05, ph: i + vi * 3 });
+        l.userData.sway = { k: 0.05, ph: i + vi * 3 };
       }
     });
   }
@@ -437,7 +443,6 @@ export function buildFurniture(scene) {
       const l = leaf(0.07 + (i % 3) * 0.012, 0.035, greens[i % 4], 0.1); l.rotation.x = 0.35 + (i % 3) * 0.3; holder.add(l);
     }
   }
-  out.ticks.push((t) => { for (const s of sway) s.o.rotation.x = s.base + Math.sin(t * 0.9 + s.ph) * s.k; });
 
   // ---- wall clock that shows the real time -------------------------------------------------------------------------------
   {
@@ -458,12 +463,11 @@ export function buildFurniture(scene) {
 
   // ---- dust floating in the light from the window ----------------------------------------------------------------------------
   {
-    const N = 150, pos = new Float32Array(N * 3), speed = new Float32Array(N);
+    const N = q.dust, pos = new Float32Array(N * 3), speed = new Float32Array(N);
     for (let i = 0; i < N; i++) { pos[i * 3] = WIN.x - 0.9 + rnd() * 4.2; pos[i * 3 + 1] = 0.2 + rnd() * 3; pos[i * 3 + 2] = 0.3 + rnd() * 4.6; speed[i] = 0.02 + rnd() * 0.04; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const dustMat = new THREE.PointsMaterial({ color: '#ffe6c4', size: 0.022, transparent: true, opacity: 0.5, depthWrite: false, sizeAttenuation: true });
+    const dustMat = new THREE.PointsMaterial({ color: '#ecd8ff', size: 0.022, transparent: true, opacity: 0.38, depthWrite: false, sizeAttenuation: true });
     add(new THREE.Points(geo, dustMat));
-    out.dustMat = dustMat;
     out.ticks.push((t, dt) => {
       for (let i = 0; i < N; i++) {
         pos[i * 3 + 1] += speed[i] * dt; pos[i * 3] += Math.sin(t * 0.3 + i) * 0.0009;
@@ -473,28 +477,26 @@ export function buildFurniture(scene) {
     });
   }
 
-  // ---- evening light: purple sky light through the window, and light bouncing around the room -------------------------------
-  //      A real room is lit as much by light bouncing off its floor and walls as by the lamps themselves.
-  //      The soft "area" lights below fake that bounce: they glow up from the floor and out from the wood panel.
+  // ---- a soft halo of light in the air around the bright lamps -------------------------------------------
   {
-    // sky light through the window: lavender and soft, with the window frame's shadow faintly on the floor
-    windowGlow.color.set(EVENING.window); windowGlow.intensity = 3.4;
-    sun.color.set('#c6a6e6'); sun.intensity = 60; sun.penumbra = 0.85; sun.angle = 0.42;
-    const dir = new THREE.Vector3(0.62, -0.62, 1).normalize(), wc = new THREE.Vector3(WIN.x, WIN.y, -0.1);
-    sun.position.copy(wc).addScaledVector(dir, -9); sun.target.position.copy(wc).addScaledVector(dir, 5);
-    // whole-room fill: violet from above (the sky), warm wood colour from below (the floor)
-    hemi.color.set('#9884d4'); hemi.groundColor.set('#7a5034'); hemi.intensity = 0.55;
-    // bounce 1: the purple window light pooling on the floor and lifting the curtains, the plant and the wheel
-    const winBounce = new THREE.RectAreaLight(EVENING.bounce, 1.0, 2.4, 2.0);
-    winBounce.position.set(WIN.x + 0.4, 0.02, 1.3); winBounce.lookAt(WIN.x + 0.4, 3, 1.31); add(winBounce);
-    // bounce 2: the warm lamplight bouncing off the wooden floor onto the desk, chair and the lower walls
-    const floorBounce = new THREE.RectAreaLight('#f0a46e', 1.1, 4.4, 2.6);
-    floorBounce.position.set(PX + 0.8, 0.02, 1.7); floorBounce.lookAt(PX + 0.8, 3, 1.71); add(floorBounce);
-    // bounce 3: the shelf LEDs wash the slatted wood, which glows warm light back into the room
-    const panelBounce = new THREE.RectAreaLight('#ff9d5c', 0.7, 3.6, 2.4);
-    panelBounce.position.set(PX, 1.9, 0.13); panelBounce.lookAt(PX, 1.9, 4); add(panelBounce);
-    out.dustMat.color.set('#ecd8ff'); out.dustMat.opacity = 0.38;
+    const c = makeCanvas(128, 128), g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.22)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.05)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    const map = canvasTexture(c);
+    const halo = (x, y, z, w, h, colour, opacity) => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: colour, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
+      s.position.set(x, y, z); s.scale.set(w, h, 1); add(s);
+    };
+    const k = q.bloom ? 0.55 : 1;                    // devices with the glow effect need less help
+    halo(WALL_RIGHT - 0.75, 1.82, 0.98, 1.7, 1.7, '#ffb266', 0.62 * k);      // globe floor lamp
+    halo(4.25, 2.93, 1.2, 2.2, 2.2, '#ffd9ae', 0.42 * k);                    // softbox
+    halo(PX - DESK_W / 2 + 0.44, DESK_Y + 0.58, 0.68, 0.55, 0.55, '#ffbe78', 0.5 * k);     // desk lamp
+    for (const y of [SHELF_TOP, SHELF_LOW]) halo(PX, y - 0.05, 0.16, 4.6, 0.5, '#ff9a4a', 0.42 * k);      // shelf strips
   }
+
+  // The lamps above only look lit: the light they throw around the room was worked out in
+  // advance with ray tracing (see light.js and tools/bake). This soft light is for the city outside.
+  add(new THREE.HemisphereLight('#a593dc', '#7a5034', 1.0));
 
   return out;
 }

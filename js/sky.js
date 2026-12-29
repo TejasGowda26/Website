@@ -35,7 +35,8 @@ export function drawSky(canvas, opts = {}) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   const hz = opts.horizon ?? 0.86;
-  const top = opts.top ?? 0;              // where the gradient starts; above it the sky is the darkest colour
+  const top = opts.top ?? 0;
+  const px = W / 2048;                     // sizes below are for a 2048-wide picture; smaller pictures scale them down              // where the gradient starts; above it the sky is the darkest colour
 
   // gradient, extended below the horizon with the last colour
   const g = ctx.createLinearGradient(0, H * top, 0, H * hz);
@@ -54,19 +55,19 @@ export function drawSky(canvas, opts = {}) {
   const rs = seededRandom(7);
   const s0 = H * top, s1 = H * (top + (hz - top) * 0.55);
   for (let i = 0; i < (opts.stars ?? 120); i++) {
-    const x = rs() * W, y = s0 * 0.9 + rs() * (s1 - s0 * 0.9), r = rs() * 1.3 + 0.5;
+    const x = rs() * W, y = s0 * 0.9 + rs() * (s1 - s0 * 0.9), r = (rs() * 1.3 + 0.5) * px;
     const fade = Math.max(0, Math.min(1, 1.2 - (y - s0) / (s1 - s0)));
     ctx.fillStyle = `rgba(255,240,255,${(0.25 + rs() * 0.55) * fade})`;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
   // the evening star (Venus), a little brighter than the rest
   const vx = W * (opts.venusX ?? 0.5), vy = H * (opts.venusY ?? 0.5);
-  const vg = ctx.createRadialGradient(vx, vy, 0, vx, vy, 9);
+  const vr = 9 * px, vg = ctx.createRadialGradient(vx, vy, 0, vx, vy, vr);
   vg.addColorStop(0, 'rgba(255,250,240,1)'); vg.addColorStop(1, 'rgba(255,250,240,0)');
-  ctx.fillStyle = vg; ctx.fillRect(vx - 9, vy - 9, 18, 18);
+  ctx.fillStyle = vg; ctx.fillRect(vx - vr, vy - vr, vr * 2, vr * 2);
 
   // a thin crescent moon
-  const mx = W * (opts.moonX ?? 0.4), my = H * (opts.moonY ?? 0.3), mr = opts.moonRadius ?? 7;
+  const mx = W * (opts.moonX ?? 0.4), my = H * (opts.moonY ?? 0.3), mr = (opts.moonRadius ?? 7) * px;
   const mg = ctx.createRadialGradient(mx, my, 0, mx, my, mr * 4);
   mg.addColorStop(0, 'rgba(255,235,245,0.22)'); mg.addColorStop(1, 'rgba(255,235,245,0)');
   ctx.fillStyle = mg; ctx.fillRect(mx - mr * 4, my - mr * 4, mr * 8, mr * 8);
